@@ -21,11 +21,11 @@ if (! defined('WHMCS')) {
 }
 
 if (! isset($_SESSION['adminid'])) {
-    $hybulaIsInvite = (strpos($_SERVER['REQUEST_URI'] ?? '', '/invite/') !== false)
-        || (strpos($_SERVER['HTTP_REFERER'] ?? '', '/invite/') !== false);
-    if (! empty($_POST) && (! isset($_SESSION['uid']) && hybulaTurnstileExcludeLogin)) {
+    // Never base this decision on client-supplied values such as the Referer or request URI:
+    // every protected POST must carry a valid token, unless the client is logged in and excluded.
+    if (! empty($_POST) && ! (isset($_SESSION['uid']) && hybulaTurnstileExcludeLogin)) {
         $pageFile = basename($_SERVER['SCRIPT_NAME'], '.php');
-        if (hybulaTurnstileEnabled && ! $hybulaIsInvite &&
+        if (hybulaTurnstileEnabled &&
             (
                 ($pageFile == 'index' && isset($_POST['username']) && isset($_POST['password']) && in_array('login', hybulaTurnstileLocations)) ||
                 ($pageFile == 'register' && in_array('register', hybulaTurnstileLocations)) ||
@@ -35,7 +35,7 @@ if (! isset($_SESSION['adminid'])) {
                 ($pageFile == 'index' && isset($_POST['email']) && in_array('reset', hybulaTurnstileLocations))
             )
         ) {
-            if (! isset($_POST['cf-turnstile-response'])) {
+            if (! isset($_POST['cf-turnstile-response']) || ! is_string($_POST['cf-turnstile-response'])) {
                 unset($_SESSION['uid']);
                 die('Missing captcha response in POST data!');
             }
@@ -58,13 +58,15 @@ if (! isset($_SESSION['adminid'])) {
                 CURLOPT_URL => 'https://challenges.cloudflare.com/turnstile/v0/siteverify',
             ]);
             $result = curl_exec($curl);
-            $err = curl_error($curl);
+            $httpCode = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
             curl_close($curl);
-            if ($json = json_decode($result)) {
-                if (! $json->success) {
-                    unset($_SESSION['uid']);
-                    die(hybulaTurnstileError);
-                }
+
+            // Fail closed: only an explicit, successful verification lets the request through.
+            // A network error, timeout, non-200 reply or unparseable body is treated as a failed challenge.
+            $json = is_string($result) ? json_decode($result, true) : null;
+            if ($httpCode !== 200 || ! is_array($json) || ($json['success'] ?? false) !== true) {
+                unset($_SESSION['uid']);
+                die(hybulaTurnstileError);
             }
         }
     }
@@ -74,6 +76,28 @@ if (! isset($_SESSION['adminid'])) {
             return '';
         }
         $pageFile = basename($_SERVER['SCRIPT_NAME'], '.php');
+        $widget = '<div class="cf-turnstile" data-sitekey="' . hybulaTurnstileSite . '" data-callback="javascriptCallback" data-theme="' . hybulaTurnstileTheme . '"></div>' . (hybulaTurnstileCredits ? '<a href="https://github.com/hybula/whmcs-turnstile" target="_blank"><small class="text-muted text-uppercase">Captcha integration by Hybula</small></a>' : '<!-- Captcha integration by Hybula (https://github.com/hybula/whmcs-turnstile) -->') . '<br><br>';
+
+        // The user invite page has both a login and a register form, which post to index.php and are
+        // verified by the login/reset checks above, so each form needs its own widget.
+        // This only decides where the widget is shown; it never exempts a request from verification.
+        $isInvitePage = ($vars['templatefile'] ?? '') === 'user-invite-accept'
+            || strpos((string) parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH), '/invite/') !== false
+            || strpos((string) ($_GET['rp'] ?? ''), '/invite/') === 0;
+        if ($isInvitePage && array_intersect(['login', 'register', 'reset'], hybulaTurnstileLocations)) {
+            return '<script>
+        document.querySelectorAll(\'form\').forEach(function (form) {
+            var submit = form.querySelector(\'button[type=submit],input[type=submit]\');
+            if (submit && ! form.querySelector(\'.cf-turnstile\')) {
+                var turnstileDiv = document.createElement("div");
+                turnstileDiv.innerHTML = ' . json_encode($widget) . ';
+                submit.parentNode.insertBefore(turnstileDiv, submit);
+            }
+        });
+        </script>
+        <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>';
+        }
+
         if (
             (in_array('login', hybulaTurnstileLocations) && $vars['pagetitle'] == $vars['LANG']['login']) ||
             (in_array('register', hybulaTurnstileLocations) && $pageFile == 'register') ||
@@ -84,7 +108,7 @@ if (! isset($_SESSION['adminid'])) {
         ) {
             return '<script>
         var turnstileDiv = document.createElement("div");
-        turnstileDiv.innerHTML = \'<div class="cf-turnstile" data-sitekey="' . hybulaTurnstileSite . '" data-callback="javascriptCallback" data-theme="' . hybulaTurnstileTheme . '"></div>' . (hybulaTurnstileCredits ? '<a href="https://github.com/hybula/whmcs-turnstile" target="_blank"><small class="text-muted text-uppercase">Captcha integration by Hybula</small></a>' : '<!-- Captcha integration by Hybula (https://github.com/hybula/whmcs-turnstile) -->') . '<br><br>\';
+        turnstileDiv.innerHTML = ' . json_encode($widget) . ';
         if (document.querySelector(\'input[type=submit],#login,div.text-center > button[type=submit],#openTicketSubmit\')) {
             var form = document.querySelector(\'input[type=submit],#login,div.text-center > button[type=submit],#openTicketSubmit\').parentNode;
             form.insertBefore(turnstileDiv, document.querySelector(\'input[type=submit],#login,div.text-center > button[type=submit],#openTicketSubmit\'));
