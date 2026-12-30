@@ -31,7 +31,8 @@ if (! isset($_SESSION['adminid'])) {
                 ($pageFile == 'register' && in_array('register', hybulaTurnstileLocations)) ||
                 ($pageFile == 'contact' && in_array('contact', hybulaTurnstileLocations)) ||
                 ($pageFile == 'submitticket' && isset($_POST['subject']) && in_array('ticket', hybulaTurnstileLocations)) ||
-                ($pageFile == 'cart' && $_GET['a'] == 'checkout' && in_array('checkout', hybulaTurnstileLocations)) ||
+                // WHMCS reads the cart action from the request (GET or POST), so check both.
+                ($pageFile == 'cart' && in_array('checkout', [$_GET['a'] ?? '', $_POST['a'] ?? ''], true) && in_array('checkout', hybulaTurnstileLocations)) ||
                 ($pageFile == 'index' && isset($_POST['email']) && in_array('reset', hybulaTurnstileLocations))
             )
         ) {
@@ -102,7 +103,7 @@ if (! isset($_SESSION['adminid'])) {
             (in_array('register', hybulaTurnstileLocations) && $pageFile == 'register') ||
             (in_array('contact', hybulaTurnstileLocations) && $pageFile == 'contact') ||
             (in_array('ticket', hybulaTurnstileLocations) && $pageFile == 'submitticket') ||
-            (in_array('checkout', hybulaTurnstileLocations) && $pageFile == 'cart' && $_GET['a'] == 'checkout') ||
+            (in_array('checkout', hybulaTurnstileLocations) && $pageFile == 'cart' && ($_GET['a'] ?? '') === 'checkout') ||
             (in_array('reset', hybulaTurnstileLocations) && $vars['pagetitle'] == $vars['LANG']['pwreset'])
         ) {
             return '<script>
