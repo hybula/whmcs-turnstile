@@ -59,7 +59,6 @@ if (! isset($_SESSION['adminid'])) {
             ]);
             $result = curl_exec($curl);
             $httpCode = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
-            curl_close($curl);
 
             // Fail closed: only an explicit, successful verification lets the request through.
             // A network error, timeout, non-200 reply or unparseable body is treated as a failed challenge.
