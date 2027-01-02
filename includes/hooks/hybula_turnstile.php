@@ -23,17 +23,22 @@ if (! defined('WHMCS')) {
 if (! isset($_SESSION['adminid'])) {
     // Never base this decision on client-supplied values such as the Referer or request URI:
     // every protected POST must carry a valid token, unless the client is logged in and excluded.
-    if (! empty($_POST) && ! (isset($_SESSION['uid']) && hybulaTurnstileExcludeLogin)) {
-        $pageFile = basename($_SERVER['SCRIPT_NAME'], '.php');
+    // The admin area (including its own dologin.php) is not protected by this hook.
+    if (! defined('ADMINAREA') && ! empty($_POST) && ! (isset($_SESSION['uid']) && hybulaTurnstileExcludeLogin)) {
+        $pageFile = strtolower(basename($_SERVER['SCRIPT_NAME'], '.php'));
         if (hybulaTurnstileEnabled &&
             (
-                ($pageFile == 'index' && isset($_POST['username']) && isset($_POST['password']) && in_array('login', hybulaTurnstileLocations)) ||
+                // Hooks run from init.php, before legacy shims such as dologin.php set their route and
+                // include index.php, so the script name cannot be trusted to identify a login: any
+                // client area POST carrying credentials is treated as one.
+                (isset($_POST['username']) && isset($_POST['password']) && in_array('login', hybulaTurnstileLocations)) ||
                 ($pageFile == 'register' && in_array('register', hybulaTurnstileLocations)) ||
                 ($pageFile == 'contact' && in_array('contact', hybulaTurnstileLocations)) ||
                 ($pageFile == 'submitticket' && isset($_POST['subject']) && in_array('ticket', hybulaTurnstileLocations)) ||
                 // WHMCS reads the cart action from the request (GET or POST), so check both.
                 ($pageFile == 'cart' && in_array('checkout', [$_GET['a'] ?? '', $_POST['a'] ?? ''], true) && in_array('checkout', hybulaTurnstileLocations)) ||
-                ($pageFile == 'index' && isset($_POST['email']) && in_array('reset', hybulaTurnstileLocations))
+                // pwreset.php is the legacy shim for the password reset route.
+                (in_array($pageFile, ['index', 'pwreset'], true) && isset($_POST['email']) && in_array('reset', hybulaTurnstileLocations))
             )
         ) {
             if (! isset($_POST['cf-turnstile-response']) || ! is_string($_POST['cf-turnstile-response'])) {
